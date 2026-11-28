@@ -410,32 +410,25 @@ export const getAllotmentsService = async (groupId) => {
         const group = await Group.findByPk(groupId);
 
         if (!group) {
-            throw { err: "Group does not exist", code: status_code.BAD_REQUEST };
-        };
+            throw {
+                err: "Group does not exist.",
+                code: status_code.BAD_REQUEST
+            };
+        }
 
         const allotments = await GroupAllotment.findAll({
             where: {
                 groupId
-            }
+            },
+            order: [
+                ['allotmentIndex', 'ASC']
+            ]
         });
 
         return allotments;
 
     } catch (error) {
         console.log("Error in fetching all allotments", error);
-
-        if (
-            error.name == 'SequelizeUniqueConstraintError' ||
-            error.name == 'SequelizeValidationError'
-        ) {
-            let err = {};
-            Object.keys(error.errors).forEach((key) => {
-                err[key] = error.errors[key].message;
-            });
-
-            throw { err: err, code: status_code.BAD_REQUEST };
-        }
-
         throw error;
     }
 };

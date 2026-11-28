@@ -100,7 +100,7 @@ const Member = sequelize.define(
         interestType: {
             type: DataTypes.ENUM(
                 'PERCENTAGE',
-                'FIXED AMOUNT',
+                'FIXED_AMOUNT',
                 'NONE'
             ),
             allowNull: false,
@@ -108,16 +108,45 @@ const Member = sequelize.define(
 
             validate: {
                 isIn: {
-                    args: [['PERCENTAGE', 'FIXED AMOUNT', 'NONE']],
+                    args: [['PERCENTAGE', 'FIXED_AMOUNT', 'NONE']],
                     msg: 'Interest type must be PERCENTAGE or FIXED AMOUNT'
                 }
             }
         },
 
         interest: {
-            type: DataTypes.DECIMAL(10, 2),
+            type: DataTypes.DECIMAL(10, 4),
             allowNull: true,
             defaultValue: 0,
+
+            // Input: client sends 0-100, DB stores 0-1.
+            set(value) {
+                if (value === null || value === undefined || value === '') {
+                    this.setDataValue('interest', 0);
+                    return;
+                }
+                const number = Number(value);
+
+                if (number > 1) {
+                    this.setDataValue(
+                        'interest',
+                        Number.isNaN(number) ? value : Number((number / 100).toFixed(4))
+                    );
+                } else {
+                    this.setDataValue(
+                        'interest',
+                        Number.isNaN(number) ? value : Number(number.toFixed(4))
+                    );
+                }
+
+            },
+
+            // Output: DB stores 0-1, reads give 0-100.
+            get() {
+                const raw = this.getDataValue('interest');
+                if (raw === null || raw === undefined) return raw;
+                return Math.round(Number(raw) * 10000) / 100;
+            },
 
             validate: {
                 isDecimal: {
@@ -126,6 +155,26 @@ const Member = sequelize.define(
                 min: {
                     args: [0],
                     msg: 'Interest cannot be negative.'
+                },
+                max: {
+                    args: [1],
+                    msg: 'Interest cannot be greater than 100%.'
+                }
+            }
+        },
+
+        interestAmount: {
+            type: DataTypes.DECIMAL(10, 2),
+            allowNull: true,
+            defaultValue: 0,
+
+            validate: {
+                isDecimal: {
+                    msg: 'Interest amount must be a valid decimal number.'
+                },
+                min: {
+                    args: [0],
+                    msg: 'Interest amount cannot be negative.'
                 }
             }
         },
@@ -179,7 +228,7 @@ const Member = sequelize.define(
                 if (user.changed('password') && user.password) {
                     const salt = await bcrypt.genSalt(10)
                     user.password = await bcrypt.hash(user.password, salt);
-                }
+                };
             }
         }
     }

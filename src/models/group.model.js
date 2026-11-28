@@ -86,6 +86,35 @@ const Group = sequelize.define(
             defaultValue: 0,
             allowNull: false,
 
+            // Input: client sends 0-100, DB stores 0-1.
+            set(value) {
+                if (value === null || value === undefined || value === '') {
+                    this.setDataValue('groupInterest', 0);
+                    return;
+                }
+                const number = Number(value);
+
+                if (number > 1) {
+                    this.setDataValue(
+                        'groupInterest',
+                        Number.isNaN(number) ? value : Number((number / 100).toFixed(4))
+                    );
+                } else {
+                    this.setDataValue(
+                        'groupInterest',
+                        Number.isNaN(number) ? value : Number(number.toFixed(4))
+                    );
+                }
+
+            },
+
+            // Output: DB stores 0-1, reads give 0-100.
+            get() {
+                const raw = this.getDataValue('groupInterest');
+                if (raw === null || raw === undefined) return raw;
+                return Math.round(Number(raw) * 10000) / 100;
+            },
+
             validate: {
                 notNull: {
                     msg: 'Group interest is required.'

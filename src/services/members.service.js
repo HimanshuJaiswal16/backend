@@ -45,7 +45,11 @@ export const getAllMembersService = async (admin) => {
                 memberId: {
                     [Op.ne]: adminId
                 }
-            }
+            },
+            order: [
+                ['createdAt', 'DESC'],
+                ['memberId', 'ASC']
+            ]
         });
 
         // Calculate credit and debit excluding admin transactions

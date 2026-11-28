@@ -5,6 +5,8 @@ import { status_code } from "../utils/constants.js";
 import Allotment from "../models/allotment.model.js";
 import { resolveDateTime } from '../utils/utils.js';
 import Member from "../models/member.model.js";
+import GroupAllotment from "../models/group-allotment.model.js";
+import Transaction from "../models/transaction.model.js";
 
 export const createGroupService = async (body, adminId) => {
     try {
@@ -161,104 +163,359 @@ export const getGroupByIdService = async (groupId) => {
     }
 };
 
+// export const updateGroupService = async (body, groupId, adminMemberId) => {
+//     try {
+//         const result = await sequelize.transaction(async (transaction) => {
+//             const group = await Group.findByPk(groupId, { transaction });
+
+//             if (!group) {
+//                 throw {
+//                     err: "Group not found",
+//                     code: status_code.BAD_REQUEST
+//                 };
+//             }
+
+//             // Resolve group start date
+//             const startDate = resolveDateTime(body.startDate);
+
+//             // Extract member IDs from payload
+//             const payloadMemberIds = body.members ?? [];
+
+//             // Ensure IDs are unique
+//             const uniquePayloadMemberIds = [...new Set(payloadMemberIds)];
+
+//             // Admin must always be part of the group
+//             const desiredMemberIds = [
+//                 ...new Set([...uniquePayloadMemberIds, adminMemberId])
+//             ];
+
+//             // Fetch current group members
+//             const currentMembers = await group.getMembers({ transaction });
+
+//             const currentMemberIds = currentMembers.map(
+//                 member => member.memberId
+//             );
+
+//             // Compare existing and desired member IDs
+//             const normalizeIds = (ids) => [...ids].sort();
+
+//             const currentIds = normalizeIds(currentMemberIds);
+//             const desiredIds = normalizeIds(desiredMemberIds);
+
+//             const membersChanged =
+//                 currentIds.length !== desiredIds.length ||
+//                 currentIds.some((id, index) => id !== desiredIds[index]);
+
+//             // Update group details
+//             const { members, ...groupPayload } = body;
+
+//             await group.update(
+//                 {
+//                     ...groupPayload,
+//                     startDate
+//                 },
+//                 { transaction }
+//             );
+
+//             // Update members only if there is an actual difference
+//             if (membersChanged) {
+//                 // Validate that all requested members exist
+//                 const validMembers = await Member.findAll({
+//                     where: {
+//                         memberId: desiredMemberIds
+//                     },
+//                     transaction
+//                 });
+
+//                 if (validMembers.length !== desiredMemberIds.length) {
+//                     throw {
+//                         err: "One or more members do not exist.",
+//                         code: status_code.BAD_REQUEST
+//                     };
+//                 }
+
+//                 await group.setMembers(validMembers, { transaction });
+//             }
+
+//             return group.toJSON();
+//         });
+
+//         return result;
+
+//     } catch (error) {
+//         console.log("Error in updating Group", error);
+
+//         if (
+//             error.name === 'SequelizeUniqueConstraintError' ||
+//             error.name === 'SequelizeValidationError'
+//         ) {
+//             const err = {};
+
+//             Object.keys(error.errors).forEach((key) => {
+//                 err[key] = error.errors[key].message;
+//             });
+
+//             throw { err, code: 400 };
+//         }
+
+//         throw error;
+//     }
+// };
+
+
 export const updateGroupService = async (body, groupId, adminMemberId) => {
     try {
         const result = await sequelize.transaction(async (transaction) => {
-            const group = await Group.findByPk(groupId, { transaction });
+
+            // 1. Fetch and lock group
+            const group = await Group.findByPk(groupId, {
+                transaction,
+                lock: transaction.LOCK.UPDATE
+            });
 
             if (!group) {
                 throw {
-                    err: "Group not found",
+                    err: "Group not found.",
                     code: status_code.BAD_REQUEST
                 };
             }
 
-            // Resolve group start date
-            const startDate = resolveDateTime(body.startDate);
-
-            // Extract member IDs from payload
-            const payloadMemberIds = body.members ?? [];
-
-            // Ensure IDs are unique
-            const uniquePayloadMemberIds = [...new Set(payloadMemberIds)];
-
-            // Admin must always be part of the group
-            const desiredMemberIds = [
-                ...new Set([...uniquePayloadMemberIds, adminMemberId])
-            ];
-
-            // Fetch current group members
-            const currentMembers = await group.getMembers({ transaction });
+            // 2. Get current group members
+            const currentMembers = await group.getMembers({
+                attributes: ['memberId'],
+                joinTableAttributes: [],
+                transaction
+            });
 
             const currentMemberIds = currentMembers.map(
                 member => member.memberId
             );
 
-            // Compare existing and desired member IDs
-            const normalizeIds = (ids) => [...ids].sort();
+            // 3. Prepare desired member IDs
+            const membershipProvided = Object.prototype.hasOwnProperty.call(
+                body,
+                'members'
+            );
 
-            const currentIds = normalizeIds(currentMemberIds);
-            const desiredIds = normalizeIds(desiredMemberIds);
+            if (membershipProvided && !Array.isArray(body.members)) {
+                throw {
+                    err: "Members must be an array.",
+                    code: status_code.BAD_REQUEST
+                };
+            }
+
+            const requestedMemberIds = membershipProvided
+                ? body.members
+                : currentMemberIds;
+
+            // Admin must always belong to the group
+            const desiredMemberIds = [
+                ...new Set([
+                    ...requestedMemberIds,
+                    adminMemberId
+                ])
+            ];
+
+            // 4. Validate all requested members
+            const validMembers = await Member.findAll({
+                where: {
+                    memberId: desiredMemberIds
+                },
+                transaction
+            });
+
+            if (validMembers.length !== desiredMemberIds.length) {
+                throw {
+                    err: "One or more members do not exist.",
+                    code: status_code.BAD_REQUEST
+                };
+            }
+
+            // 5. Identify added and removed members
+            const currentSet = new Set(currentMemberIds);
+            const desiredSet = new Set(desiredMemberIds);
+
+            const removedMemberIds = currentMemberIds.filter(
+                id => !desiredSet.has(id)
+            );
+
+            const normalizeIds = ids => [...ids].sort();
 
             const membersChanged =
-                currentIds.length !== desiredIds.length ||
-                currentIds.some((id, index) => id !== desiredIds[index]);
+                JSON.stringify(normalizeIds(currentMemberIds)) !==
+                JSON.stringify(normalizeIds(desiredMemberIds));
 
-            // Update group details
-            const { members, ...groupPayload } = body;
+            // 6. Fetch and lock existing allotment slots
+            const existingSlots = await GroupAllotment.findAll({
+                where: { groupId },
+                order: [['allotmentIndex', 'ASC']],
+                transaction,
+                lock: transaction.LOCK.UPDATE
+            });
+
+            // 7. Prevent removing members who already have an allotment
+            if (removedMemberIds.length > 0) {
+
+                const assignedRemovedMember = existingSlots.find(
+                    slot => removedMemberIds.includes(slot.memberId)
+                );
+
+                if (assignedRemovedMember) {
+                    throw {
+                        err: "Cannot remove a member who already has an allotment. Please reassign their allotment first.",
+                        code: status_code.BAD_REQUEST
+                    };
+                }
+            }
+
+            // 8. Synchronize group members
+            if (membersChanged) {
+                await group.setMembers(validMembers, {
+                    transaction
+                });
+            }
+
+            const newTotalMembers = desiredMemberIds.length;
+
+            // 9. Remove extra allotment slots from the highest index
+            const extraSlots = existingSlots.filter(
+                slot => slot.allotmentIndex >= newTotalMembers
+            );
+
+            if (extraSlots.length > 0) {
+
+                // Never delete a slot containing financial/allotment data
+                for (const slot of extraSlots) {
+
+                    const hasAllotment = await Allotment.findByPk(
+                        slot.allotmentId,
+                        { transaction }
+                    );
+
+                    const hasTransactions = await Transaction.count({
+                        where: {
+                            allotmentId: slot.allotmentId
+                        },
+                        transaction
+                    });
+
+                    if (
+                        slot.memberId ||
+                        hasAllotment ||
+                        hasTransactions > 0
+                    ) {
+                        throw {
+                            err: `Cannot remove allotment slot ${slot.allotmentIndex + 1} because it contains existing allotment data. Reassign or resolve it first.`,
+                            code: status_code.BAD_REQUEST
+                        };
+                    }
+                }
+
+                await GroupAllotment.destroy({
+                    where: {
+                        allotmentId: extraSlots.map(
+                            slot => slot.allotmentId
+                        )
+                    },
+                    transaction
+                });
+            }
+
+            // 10. Create missing allotment slots
+            const remainingSlots = existingSlots.filter(
+                slot => slot.allotmentIndex < newTotalMembers
+            );
+
+            const existingIndexes = new Set(
+                remainingSlots.map(slot => slot.allotmentIndex)
+            );
+
+            const newSlots = [];
+
+            for (let index = 0; index < newTotalMembers; index++) {
+
+                if (!existingIndexes.has(index)) {
+                    newSlots.push({
+                        groupId,
+                        allotmentIndex: index
+                    });
+                }
+            }
+
+            if (newSlots.length > 0) {
+                await GroupAllotment.bulkCreate(newSlots, {
+                    transaction,
+                    validate: true
+                });
+            }
+
+            // 11. Recalculate actual completed allotments
+            const updatedSlots = await GroupAllotment.findAll({
+                where: { groupId },
+                attributes: ['memberId'],
+                transaction
+            });
+
+            const totalAllotments = updatedSlots.filter(
+                slot => slot.memberId !== null
+            ).length;
+
+            // 12. Update group details and counts
+            const {
+                members,
+                totalMembers,
+                totalAllotments: ignoredTotalAllotments,
+                ...groupPayload
+            } = body;
+
+            const startDate = body.startDate !== undefined
+                ? resolveDateTime(body.startDate)
+                : group.startDate;
 
             await group.update(
                 {
                     ...groupPayload,
-                    startDate
+                    startDate,
+                    totalMembers: newTotalMembers,
+                    totalAllotments
                 },
                 { transaction }
             );
 
-            // Update members only if there is an actual difference
-            if (membersChanged) {
-                // Validate that all requested members exist
-                const validMembers = await Member.findAll({
-                    where: {
-                        memberId: desiredMemberIds
-                    },
-                    transaction
-                });
-
-                if (validMembers.length !== desiredMemberIds.length) {
-                    throw {
-                        err: "One or more members do not exist.",
-                        code: status_code.BAD_REQUEST
-                    };
-                }
-
-                await group.setMembers(validMembers, { transaction });
-            }
-
-            return group.toJSON();
+            return {
+                ...group.toJSON(),
+                totalMembers: newTotalMembers,
+                totalAllotments
+            };
         });
 
         return result;
 
     } catch (error) {
+
         console.log("Error in updating Group", error);
 
         if (
             error.name === 'SequelizeUniqueConstraintError' ||
-            error.name === 'SequelizeValidationError'
+            error.name === 'SequelizeValidationError' ||
+            error.name === 'AggregateError'
         ) {
             const err = {};
 
-            Object.keys(error.errors).forEach((key) => {
-                err[key] = error.errors[key].message;
+            (error.errors || []).forEach((item, index) => {
+                err[item.path || index] = item.message;
             });
 
-            throw { err, code: 400 };
+            throw {
+                err,
+                code: status_code.BAD_REQUEST
+            };
         }
 
         throw error;
     }
 };
+
 
 export const deleteGroupService = async (groupId) => {
     try {
