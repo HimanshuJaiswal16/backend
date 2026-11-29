@@ -12,7 +12,7 @@ import transactionRoute from './src/routes/transactions.route.js';
 import authRoute from './src/routes/auth.route.js';
 import cronRoute from './src/routes/cron.route.js';
 
-import { startMemberInterestScheduler } from './src/services/member-interest-scheduler.service.js';
+// import { startMemberInterestScheduler } from './src/services/member-interest-scheduler.service.js';
 
 const app = express();
 
