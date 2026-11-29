@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "member-interest-scheduler": {
+      "schedule": "*/15 * * * *",
+      "timezone": "Asia/Kolkata",
+      "path": "/api/apply-member-interest",
+      "requestMethod": "GET"
+    }
+  }
+}
