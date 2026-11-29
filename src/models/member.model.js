@@ -195,17 +195,6 @@ const Member = sequelize.define(
                     msg: 'Interest frequency must be Daily, Monthly, or Yearly.'
                 }
             }
-        },
-
-        lastInterestApplied: {
-            type: DataTypes.DATE,
-            allowNull: true,
-
-            validate: {
-                isDate: {
-                    msg: 'Last interest applied must be a valid date.'
-                }
-            }
         }
     },
     {
