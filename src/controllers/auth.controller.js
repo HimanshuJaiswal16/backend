@@ -21,6 +21,7 @@ export const signUpMember = async (req, res) => {
         }
 
         errorResponseBody.err = error;
+        errorResponseBody.message = 'Invalid Member';
         return res.status(status_code.INTERNAL_SERVER_ERROR).json(errorResponseBody);
     }
 };

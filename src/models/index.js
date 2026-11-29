@@ -6,6 +6,7 @@ import Allotment from "./allotment.model.js";
 import Transaction from "./transaction.model.js";
 import Description from "./description.model.js";
 import AllotmentGuarantor from './allotment-guarantor.model.js';
+import MemberInterestTracking from "./member-interest-tracking.model.js";
 
 //Group-Member associations through GroupMember Model
 Group.belongsToMany(Member, {
@@ -111,4 +112,16 @@ Member.belongsToMany(Allotment, {
     foreignKey: 'memberId',
     otherKey: 'allotmentId',
     as: 'guaranteedAllotments'
+});
+
+//member-interest relationship
+Member.hasOne(MemberInterestTracking, {
+    foreignKey: "memberId",
+    as: "interestTracking",
+    onDelete: "CASCADE"
+});
+
+MemberInterestTracking.belongsTo(Member, {
+    foreignKey: "memberId",
+    as: "member"
 });

@@ -10,6 +10,9 @@ import allotmentRoute from './src/routes/allotments.route.js';
 import descriptionRoute from './src/routes/descriptions.route.js';
 import transactionRoute from './src/routes/transactions.route.js';
 import authRoute from './src/routes/auth.route.js';
+import cronRoute from './src/routes/cron.route.js';
+
+import { startMemberInterestScheduler } from './src/services/member-interest-scheduler.service.js';
 
 const app = express();
 
@@ -24,7 +27,7 @@ allotmentRoute(app);
 descriptionRoute(app);
 transactionRoute(app);
 authRoute(app);
-
+cronRoute(app);
 
 app.get('/', (req, res) => {
 
@@ -37,6 +40,13 @@ app.listen(process.env.PORT, async () => {
     try {
         await sequelize.authenticate();
         console.log('Connection has been established successfully.');
+        // Start local cron only when explicitly enabled.
+        if (
+            process.env.ENABLE_LOCAL_CRON === "true"
+        ) {
+            startMemberInterestScheduler();
+        };
+
         await sequelize.sync({ alter: true });
         console.log('Database synchronized successfully.');
 
