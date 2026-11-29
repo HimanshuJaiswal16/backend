@@ -10,6 +10,9 @@ import allotmentRoute from './src/routes/allotments.route.js';
 import descriptionRoute from './src/routes/descriptions.route.js';
 import transactionRoute from './src/routes/transactions.route.js';
 import authRoute from './src/routes/auth.route.js';
+import cronRoute from './src/routes/cron.route.js';
+
+import { startMemberInterestScheduler } from './src/services/member-interest-scheduler.service.js';
 
 const app = express();
 
@@ -60,9 +63,7 @@ allotmentRoute(app);
 descriptionRoute(app);
 transactionRoute(app);
 authRoute(app);
-
-// Export app for Vercel
-export default app;
+cronRoute(app);
 
 // Local development only
 if (process.env.NODE_ENV !== 'PRODUCTION') {
